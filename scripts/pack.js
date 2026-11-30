@@ -94,8 +94,13 @@ export async function validateManifestAndFiles(rootDir = ROOT_DIR) {
   }
 
   for (const relPath of requiredPaths) {
-    const info = await stat(path.join(rootDir, relPath));
-    if (!info.isFile()) {
+    const info = await stat(path.join(rootDir, relPath)).catch((err) => {
+      if (err.code === 'ENOENT') {
+        return null;
+      }
+      throw err;
+    });
+    if (!info?.isFile()) {
       throw new Error(`Missing required manifest asset: ${relPath}`);
     }
   }

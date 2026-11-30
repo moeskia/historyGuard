@@ -2,6 +2,28 @@
 
 All notable changes to **HistoryGuard** will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Rules without a port now match any port** ⚠️: Existing rules are affected too. For example, `*://*.example.com/*` now also deletes history for `https://example.com:8443/`, and `*://localhost/*` covers every local port. Add an explicit port (e.g. `*://localhost:3000/*`) to keep a rule limited to one port.
+- **Explicit ports, including default ones, match only that port**: `https://example.com:443/*` matches `https://example.com/` but not `https://example.com:8443/`.
+- **Import on macOS / Linux / ChromeOS**: Clicking *Import rules* now opens HistoryGuard in a full tab before showing the file picker, because the popup closes when the file dialog takes focus on these platforms.
+
+### Fixed
+- **Over-broad `www.` wildcard rules**: `*://www.*.com/*` is no longer normalized to `*://*.*.com/*`, which matched every `.com` site. Rules saved by earlier versions are still stored as `*://*.*.com/*`; edit or delete them. Re-adding the original pattern creates a second rule and leaves the old one active.
+- **Paths with non-ASCII or special characters never matched**: Rule paths are now encoded by the browser's own URL parser, the same way history URLs are, so rules like `https://zh.wikipedia.org/wiki/中文*` or `*://example.com/a{b}` match. `#` in a rule is matched literally.
+- **Hostnames with underscores**: Quick add on hosts such as `my_host.example.com` now works. On other hosts the rule validator does not accept (e.g. labels ending in `-`), quick add is disabled instead of producing a rule that fails to save.
+- **Lost cleanup errors**: When scanning existing history, a failed delete is no longer hidden by later successful deletes. Adding or importing rules only reports errors from that operation, not older unrelated ones. A fully successful cleanup clears an earlier error, as a successful real-time delete already did.
+- **Popup feedback**: The "cleaned N entries" message and a partial-failure error now show together. Rule toggle, delete, and inline edit report background errors, and a failed toggle restores the checkbox state.
+- **Packaging**: `npm run pack` reports `Missing required manifest asset` instead of a raw `ENOENT` when a manifest file is missing.
+- The version badge in Settings always reads the version from the manifest instead of falling back to a hardcoded value.
+- **Clear-rules confirmation layout**: The *Confirm* and *Cancel* buttons no longer wrap into multiple lines next to the confirmation text.
+- **CJK fonts per language**: Japanese, Traditional Chinese, and Korean now use matching system fonts (Yu Gothic UI / Meiryo, Microsoft JhengHei UI, Malgun Gothic) instead of the Simplified Chinese font.
+- **Shorter translations that fit the popup**: Shortened the header status line (English, Spanish, French, German, Korean) and the "quick add unavailable" placeholder (all non-Chinese languages) so they no longer wrap or get cut off. The German rule input placeholder drops the "z. B." prefix to fit.
+- **French typography**: Colons, semicolons, question marks, and guillemets now use non-breaking spaces, so punctuation never wraps onto its own line.
+- When import opens in a full tab, the popup layout is centered instead of pinned to the left edge.
+- **Plural forms**: Singular/plural selection now follows each language's plural rules via `Intl.PluralRules` (e.g. French shows "0 règle").
+
 ## [1.1.0] - 2026-11-25
 
 ### Added

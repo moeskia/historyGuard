@@ -451,10 +451,10 @@ test('支持在设置中切换语言并实时本地化界面、错误提示与�
   assert.equal(ui.get('aboutPrivacyLink').textContent, 'Privacy Policy');
   assert.match(ui.get('cleanHistoryOnAddOption').getAttribute('title'), /scans and removes existing matching history/);
   assert.match(ui.get('quickAddModeField').getAttribute('title'), /Apex domains \(e\.g\. example\.com\)/);
-  assert.match(ui.get('globalStatusText').textContent, /Active: automatically filtering/);
+  assert.match(ui.get('globalStatusText').textContent, /Active: filtering matching history/);
 
   await ui.fire('tabRulesBtn');
-  assert.equal(ui.get('currentTabInput').placeholder, 'Quick add is not supported on this page');
+  assert.equal(ui.get('currentTabInput').placeholder, 'Not available on this page');
   assert.match(ui.get('currentTabHint').textContent, /chrome:\/\/ pages are not supported/);
 
   ui.get('newRuleInput').value = '*://example.test/*';
@@ -464,4 +464,56 @@ test('支持在设置中切换语言并实时本地化界面、错误提示与�
   await ui.fire('tabStatsBtn');
   assert.equal(ui.get('activeRulesValue').textContent, '1 / 2 rules');
   assert.equal(ui.formatterCount(), 1);
+});
+
+test('规则开关在后台无响应时提示错误并回滚勾选状态', async (t) => {
+  const ui = await mountPopup(t);
+  const toggle = findElement(ui.get('rulesList'), (element) => element.tagName === 'input' && element.type === 'checkbox');
+  assert.equal(toggle.checked, true);
+  globalThis.chrome.runtime.sendMessage = async () => undefined;
+  toggle.checked = false;
+  await ui.fire(toggle, 'change');
+  assert.equal(toggle.checked, true);
+  assert.equal(ui.get('errorBanner').classList.contains('hidden'), false);
+  assert.match(ui.get('errorText').textContent, /\S/);
+});
+
+test('添加规则部分清理失败时同时显示清理数量和错误', async (t) => {
+  const ui = await mountPopup(t, createInitialState(new Date('2026-11-25T15:00:00')));
+  globalThis.chrome.history.search = async () => [{ url: 'https://new.test/ok' }, { url: 'https://new.test/fail' }];
+  globalThis.chrome.history.deleteUrl = async ({ url }) => {
+    if (url.endsWith('fail')) throw new Error('模拟失败');
+  };
+  ui.get('newRuleInput').value = '*://new.test/*';
+  await ui.fire('addRuleForm', 'submit');
+  assert.equal(ui.get('infoBanner').classList.contains('hidden'), false);
+  assert.match(ui.get('infoText').textContent, /1/);
+  assert.equal(ui.get('errorBanner').classList.contains('hidden'), false);
+  assert.match(ui.get('errorText').textContent, /模拟失败/);
+});
+
+test('macOS/Linux 上导入改为在独立标签页中打开', async (t) => {
+  const navDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalWindow = globalThis.window;
+  let closed = 0;
+  t.after(() => {
+    if (navDescriptor) Object.defineProperty(globalThis, 'navigator', navDescriptor);
+    else delete globalThis.navigator;
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', languages: ['zh-CN'], language: 'zh-CN' },
+    configurable: true
+  });
+  globalThis.window = { close() { closed += 1; } };
+  const ui = await mountPopup(t);
+  const createdTabs = [];
+  globalThis.chrome.tabs.create = async (options) => { createdTabs.push(options); };
+  globalThis.chrome.runtime.getURL = (relPath) => `chrome-extension://id/${relPath}`;
+  await ui.fire('tabSettingsBtn');
+  await ui.fire('importRulesBtn');
+  assert.deepEqual(createdTabs, [{ url: 'chrome-extension://id/popup.html?view=tab' }]);
+  assert.equal(closed, 1);
+  assert.equal(ui.get('importRulesFileInput').clickCount, 0);
 });

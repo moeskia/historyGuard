@@ -72,6 +72,10 @@ const exportRulesBtn = document.getElementById('exportRulesBtn');
 const importRulesFileInput = document.getElementById('importRulesFileInput');
 const appVersionBadge = document.getElementById('appVersionBadge');
 
+const isTabView = new URLSearchParams(globalThis.location?.search).get('view') === 'tab';
+// macOS/Linux 上文件选择框会让扩展弹窗失焦关闭，导入改在独立标签页中进行
+const pickerClosesPopup = !isTabView && /Mac|Linux|CrOS/.test(globalThis.navigator?.userAgent || '');
+
 let currentState = null;
 let activeLocale = resolveLocale('auto');
 let dateTimeFormatter = null;
@@ -136,8 +140,10 @@ function applyTranslations(locale) {
   }
 }
 
-function showError(message) {
-  hideInfo();
+function showError(message, keepInfo = false) {
+  if (!keepInfo) {
+    hideInfo();
+  }
   clearTimeout(errorTimer);
   errorText.textContent = message;
   errorBanner.classList.remove('hidden');
@@ -253,11 +259,7 @@ function renderSettings(state) {
     clearRulesConfirmGroup.classList.add('hidden');
   }
   if (appVersionBadge) {
-    const version =
-      typeof chrome !== 'undefined' && typeof chrome.runtime?.getManifest === 'function'
-        ? chrome.runtime.getManifest()?.version
-        : null;
-    appVersionBadge.textContent = `v${version || '1.1.0'}`;
+    appVersionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
   }
 }
 
@@ -476,17 +478,23 @@ function renderRules(state) {
     toggle.checked = rule.enabled;
     toggle.setAttribute('aria-label', t(activeLocale, 'toggleRuleAria', { pattern: rule.pattern }));
     toggle.addEventListener('change', async () => {
-      const res = await sendMessage({
-        type: 'toggleRule',
-        id: rule.id,
-        enabled: toggle.checked
-      });
-      if (!res.ok) {
-        showError(res.error);
-        return;
+      try {
+        const res = await sendMessage({
+          type: 'toggleRule',
+          id: rule.id,
+          enabled: toggle.checked
+        });
+        if (!res.ok) {
+          toggle.checked = rule.enabled;
+          showError(res.error);
+          return;
+        }
+        hideError();
+        renderState(res.state);
+      } catch (err) {
+        toggle.checked = rule.enabled;
+        showError(err.message);
       }
-      hideError();
-      renderState(res.state);
     });
 
     if (editingRuleId === rule.id) {
@@ -497,18 +505,22 @@ function renderRules(state) {
       editInput.setAttribute('aria-label', t(activeLocale, 'editRuleAria'));
 
       const commitEdit = async () => {
-        const res = await sendMessage({
-          type: 'updateRule',
-          id: rule.id,
-          pattern: editInput.value
-        });
-        if (!res.ok) {
-          showError(res.error);
-          return;
+        try {
+          const res = await sendMessage({
+            type: 'updateRule',
+            id: rule.id,
+            pattern: editInput.value
+          });
+          if (!res.ok) {
+            showError(res.error);
+            return;
+          }
+          hideError();
+          editingRuleId = null;
+          renderState(res.state);
+        } catch (err) {
+          showError(err.message);
         }
-        hideError();
-        editingRuleId = null;
-        renderState(res.state);
       };
 
       const cancelEdit = () => {
@@ -577,13 +589,17 @@ function renderRules(state) {
     deleteBtn.className = 'btn-link-danger';
     deleteBtn.textContent = t(activeLocale, 'deleteBtn');
     deleteBtn.addEventListener('click', async () => {
-      const res = await sendMessage({ type: 'deleteRule', id: rule.id });
-      if (!res.ok) {
-        showError(res.error);
-        return;
+      try {
+        const res = await sendMessage({ type: 'deleteRule', id: rule.id });
+        if (!res.ok) {
+          showError(res.error);
+          return;
+        }
+        hideError();
+        renderState(res.state);
+      } catch (err) {
+        showError(err.message);
       }
-      hideError();
-      renderState(res.state);
     });
 
     actions.append(editBtn, deleteBtn);
@@ -673,7 +689,7 @@ async function handleAddRule(pattern) {
   }
   const lastErrMsg = translateLastError(activeLocale, res);
   if (lastErrMsg) {
-    showError(lastErrMsg);
+    showError(lastErrMsg, true);
   }
   renderState(res.state);
   return true;
@@ -796,6 +812,11 @@ exportRulesBtn.addEventListener('click', () => {
 });
 
 importRulesBtn.addEventListener('click', () => {
+  if (pickerClosesPopup) {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?view=tab') });
+    window.close();
+    return;
+  }
   importRulesFileInput.click();
 });
 
@@ -831,7 +852,7 @@ importRulesFileInput.addEventListener('change', async () => {
     showInfo(t(activeLocale, 'infoImportedSentence', { parts: parts.join(separator) }));
     const lastErrMsg = translateLastError(activeLocale, res);
     if (lastErrMsg) {
-      showError(lastErrMsg);
+      showError(lastErrMsg, true);
     }
     renderState(res.state);
   } catch (err) {
@@ -908,7 +929,10 @@ dismissInfoBtn.addEventListener('click', () => {
 
 async function init() {
   applyTranslations(activeLocale);
-  switchTab('rules');
+  if (isTabView) {
+    document.body.classList.add('tab-view');
+  }
+  switchTab(isTabView ? 'settings' : 'rules');
   setStatsOverviewPage(0);
   try {
     const [stateRes] = await Promise.all([sendMessage({ type: 'getState' }), fetchActiveTabUrl()]);

@@ -74,7 +74,8 @@ This validates `manifest.json`, permissions, and required assets, excludes test/
 | `*://*/secret/*` | `/secret/` path on any hostname |
 
 - **Schemes**: `http://`, `https://`, and `*://` (both HTTP & HTTPS).
-- **Wildcards**: `*` is the only wildcard character; all other regex metacharacters are matched literally.
+- **Ports**: A rule without a port matches any port; a rule with a port matches only that port. For example, `https://example.com:443/*` matches `https://example.com/` but not `https://example.com:8443/`.
+- **Wildcards**: `*` is the only wildcard character; all other regex metacharacters are matched literally. Non-ASCII path characters can be written as-is.
 - **Normalization**: Automatically normalizes scheme/host casing, strips redundant `www.` in quick-add apex domain mode, and prevents duplicate rules.
 
 ---

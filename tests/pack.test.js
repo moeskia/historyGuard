@@ -59,3 +59,19 @@ test('createZipBuffer 生成标准 ZIP 结构并可无损还原文件内容', as
   // Verify backslash paths are normalized to forward slashes in ZIP
   assert.ok(zip.includes(Buffer.from('dir/note.txt', 'utf8')));
 });
+
+test('manifest 引用的资源缺失时给出明确提示', async () => {
+  const { mkdtemp, writeFile, cp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'hg-pack-'));
+  try {
+    const root = new URL('..', import.meta.url);
+    await cp(new URL('package.json', root), path.join(dir, 'package.json'));
+    const manifest = JSON.parse(await readFile(new URL('manifest.json', root), 'utf8'));
+    await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    await assert.rejects(validateManifestAndFiles(dir), /Missing required manifest asset/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

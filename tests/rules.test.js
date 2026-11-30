@@ -182,7 +182,8 @@ test('查找只解析一次 URL，并缓存有效及无效规则而不修改规�
   const snapshot = JSON.stringify(rules);
   assert.equal(findFirstMatchingRule(rules, 'https://example.test/a'), rules[2]);
   assert.equal(findFirstMatchingRule(rules, 'https://example.test/b'), rules[2]);
-  assert.equal(urlParses, 2);
+  // 2 次目标 URL 解析 + 2 条有效规则各在首次编译时规范化一次路径
+  assert.equal(urlParses, 4);
   assert.equal(regexCompilations, 2);
   assert.equal(invalidParses, 1);
   assert.equal(JSON.stringify(rules), snapshot);
@@ -222,4 +223,50 @@ test('无效 URL 和非 HTTP(S) URL 不匹配，规则对象调用方式保持�
   assert.equal(matchRule({ normalized: pattern }, url), true);
   assert.equal(matchRule(parseRulePattern(pattern).rule, url), true);
   assert.equal(matchRule('*://[::1]:3000/*', 'http://[::1]:3000/a'), true);
+});
+
+test('www 后仍含通配符时不折叠，避免规则范围被放大', () => {
+  assert.equal(parseRulePattern('*://www.*.com/*').rule.normalized, '*://www.*.com/*');
+  assert.equal(parseRulePattern('*://*.www.*.com/*').rule.normalized, '*://*.www.*.com/*');
+  assert.equal(matchRule('*://www.*.com/*', 'https://www.google.com/'), true);
+  assert.equal(matchRule('*://www.*.com/*', 'https://google.com/'), false);
+  assert.equal(matchRule('*://www.*.com/*', 'https://mail.yahoo.com/'), false);
+  // 只有 www. 后紧跟的标签含通配符时才不折叠
+  assert.equal(parseRulePattern('*://www.example.*/*').rule.normalized, '*://*.example.*/*');
+  assert.equal(matchRule('*://www.example.*/*', 'https://example.com/'), true);
+});
+
+test('规则路径按 URL 编码规则匹配非 ASCII 字符', () => {
+  assert.equal(matchRule('https://zh.wikipedia.org/wiki/中文*', 'https://zh.wikipedia.org/wiki/中文'), true);
+  assert.equal(matchRule('https://zh.wikipedia.org/wiki/%E4%B8%AD%E6%96%87', 'https://zh.wikipedia.org/wiki/中文'), true);
+  assert.equal(matchRule('*://example.com/search?q=中*', 'https://example.com/search?q=中文'), true);
+  assert.equal(matchRule('*://example.com/wiki/中文', 'https://example.com/wiki/英文'), false);
+  assert.equal(parseRulePattern('*://example.com/wiki/中文').rule.normalized, '*://*.example.com/wiki/中文');
+  // 其他会被 URL 解析器编码的 ASCII 字符同样一致
+  assert.equal(matchRule('*://example.com/a{b}', 'https://example.com/a{b}'), true);
+  assert.equal(matchRule('*://example.com/a`^', 'https://example.com/a`^'), true);
+  assert.equal(matchRule("*://example.com/s?q='1'", "https://example.com/s?q='1'"), true);
+  // # 按字面量处理，不会被当作片段丢弃而扩大匹配
+  assert.equal(matchRule('*://example.com/a#b', 'https://example.com/a'), false);
+});
+
+test('未写端口的规则匹配任意端口，写了端口只匹配该端口（含默认端口）', () => {
+  assert.equal(parseRulePattern('https://example.com:443/*').rule.normalized, 'https://*.example.com:443/*');
+  assert.equal(matchRule('https://example.com:443/*', 'https://example.com/'), true);
+  assert.equal(matchRule('https://example.com:443/*', 'https://example.com:8443/'), false);
+  assert.equal(matchRule('http://example.com:80/*', 'http://example.com/'), true);
+  assert.equal(matchRule('*://example.com:443/*', 'https://example.com/'), true);
+  assert.equal(matchRule('*://example.com:443/*', 'http://example.com/'), false);
+  assert.equal(matchRule('*://*.example.com/*', 'https://example.com:8443/'), true);
+  assert.equal(matchRule('*://localhost:3000/*', 'http://localhost:4000/'), false);
+});
+
+test('含下划线的主机名可以快捷添加并匹配', () => {
+  const built = buildRuleFromTabUrl('https://my_host.example.com/x');
+  assert.equal(built.pattern, '*://my_host.example.com/*');
+  assert.equal(parseRulePattern(built.pattern).ok, true);
+  assert.equal(matchRule(built.pattern, 'https://my_host.example.com/x'), true);
+  assert.equal(matchRule('*://*_dev.example.com/*', 'https://api_dev.example.com/'), true);
+  // URL 解析器接受但规则校验拒绝的主机名不生成无效规则
+  assert.equal(buildRuleFromTabUrl('https://a-.example.com/').supported, false);
 });

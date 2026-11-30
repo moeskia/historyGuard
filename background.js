@@ -57,6 +57,8 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
   function lastErrorFields() {
     return { lastError, lastErrorCode, lastErrorParams };
   }
+
+  const NO_ERROR_FIELDS = { lastError: null, lastErrorCode: null, lastErrorParams: null };
   function enqueue(task) {
     const next = queue.then(task, task);
     queue = next.catch(() => {});
@@ -212,7 +214,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
   }
   async function cleanExistingHistoryForRules(initialState, rulesToMatch) {
     if (!initialState.enabled || typeof chromeApi.history?.search !== 'function') {
-      return { state: initialState, cleanedExistingCount: 0 };
+      return { state: initialState, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
     }
 
     let items;
@@ -228,7 +230,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
       } else {
         setLastError('扫描历史记录失败', 'errScanHistoryFailed');
       }
-      return { state: initialState, cleanedExistingCount: 0 };
+      return { state: initialState, cleanedExistingCount: 0, errorFields: lastErrorFields() };
     }
 
     const matchedByUrl = new Map();
@@ -243,12 +245,13 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
 
     const entries = matchedByUrl.entries();
     const successes = [];
+    // 只返回本次清理产生的错误，避免把之前无关的粘滞错误当作本次失败
+    let errorFields = NO_ERROR_FIELDS;
     async function deleteMatches() {
       for (const [url, matchedRule] of entries) {
         try {
           await chromeApi.history.deleteUrl({ url });
           successes.push({ ruleId: matchedRule.id, at: new Date(now()) });
-          clearLastError();
         } catch (err) {
           if (err?.message) {
             setLastError(
@@ -259,14 +262,20 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
           } else {
             setLastError('删除历史记录失败', 'errDeleteHistoryFailed');
           }
+          errorFields = lastErrorFields();
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, matchedByUrl.size) }, () => deleteMatches()));
+    // 与实时删除一致：整批全部成功时清除之前的粘滞错误
+    if (successes.length > 0 && errorFields === NO_ERROR_FIELDS) {
+      clearLastError();
+    }
 
     return {
       state: recordCleanupSuccesses(initialState, successes),
-      cleanedExistingCount: successes.length
+      cleanedExistingCount: successes.length,
+      errorFields
     };
   }
   async function handleVisited(historyItem) {
@@ -362,7 +371,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
           const cleaned =
             res.state.cleanHistoryOnAdd && enabledAdded.length > 0
               ? await cleanExistingHistoryForRules(res.state, enabledAdded)
-              : { state: res.state, cleanedExistingCount: 0 };
+              : { state: res.state, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
           await saveState(cleaned.state);
           await refreshAllTabIcons(cleaned.state);
           return {
@@ -372,7 +381,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
             skippedDuplicate: res.skippedDuplicate,
             skippedInvalid: res.skippedInvalid,
             cleanedExistingCount: cleaned.cleanedExistingCount,
-            ...lastErrorFields()
+            ...cleaned.errorFields
           };
         }
         case 'addRule': {
@@ -386,7 +395,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
               : res.state.cleanHistoryOnAdd;
           const cleaned = shouldCleanExisting
             ? await cleanExistingHistoryForRules(res.state, [res.rule])
-            : { state: res.state, cleanedExistingCount: 0 };
+            : { state: res.state, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
           await saveState(cleaned.state);
           await refreshAllTabIcons(cleaned.state);
           const updatedRule = cleaned.state.rules.find((r) => r.id === res.rule.id) || res.rule;
@@ -395,7 +404,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
             state: cleaned.state,
             rule: updatedRule,
             cleanedExistingCount: cleaned.cleanedExistingCount,
-            ...lastErrorFields()
+            ...cleaned.errorFields
           };
         }
         case 'updateRule': {

@@ -828,3 +828,40 @@ test('标签页关闭时清理缓存，进行中请求不会恢复缓存，冷�
   await restarted.syncAllIcons();
   assert.equal(mock.iconCalls.length, 8);
 });
+
+test('批量删除中先失败后成功时仍返回失败错误', async () => {
+  const urls = ['https://example.test/fail', 'https://example.test/a', 'https://example.test/b'];
+  const mock = createMockChrome({ initialHistory: urls });
+  const pending = new Map();
+  mock.chromeApi.history.deleteUrl = ({ url }) => new Promise((resolve, reject) => {
+    pending.set(url, { resolve, reject });
+  });
+  const controller = createBackgroundController({
+    chromeApi: mock.chromeApi,
+    now: () => new Date('2026-11-25T15:00:00')
+  });
+  const adding = controller.handleMessage({ type: 'addRule', pattern: '*://example.test/*' });
+  await nextTurn();
+  pending.get(urls[0]).reject(new Error('先失败'));
+  await nextTurn();
+  pending.get(urls[1]).resolve();
+  pending.get(urls[2]).resolve();
+  const result = await adding;
+  assert.equal(result.cleanedExistingCount, 2);
+  assert.match(result.lastError, /先失败/);
+});
+
+test('添加规则不返回之前无关的粘滞错误', async () => {
+  const mock = createMockChrome({ shouldFailDelete: true });
+  const controller = createBackgroundController({
+    chromeApi: mock.chromeApi,
+    now: () => new Date('2026-11-25T15:00:00')
+  });
+  await controller.handleMessage({ type: 'addRule', pattern: '*://example.test/*', cleanExisting: false });
+  await controller.handleVisited({ url: 'https://example.test/fail' });
+  const added = await controller.handleMessage({ type: 'addRule', pattern: '*://other.test/*', cleanExisting: false });
+  assert.equal(added.ok, true);
+  assert.equal(added.lastError, null);
+  const stateRes = await controller.handleMessage({ type: 'getState' });
+  assert.match(stateRes.lastError, /删除历史记录失败/);
+});

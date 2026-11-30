@@ -95,6 +95,8 @@ test('单复数与参数插值、错误码全链路本地化', async () => {
   assert.equal(t('en', 'ruleCountBadge', { count: 1 }), '1 rule');
   assert.equal(t('en', 'ruleCountBadge', { count: 2 }), '2 rules');
   assert.equal(t('en', 'ruleCountBadge', { count: 0 }), '0 rules');
+  assert.equal(t('fr', 'ruleCountBadge', { count: 0 }), '0 règle');
+  assert.equal(t('fr', 'ruleCountBadge', { count: 2 }), '2 règles');
 
   const invalidRule = parseRulePattern('ftp://example.com/*');
   assert.equal(invalidRule.ok, false);
