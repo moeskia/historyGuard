@@ -1,6 +1,6 @@
 {
   "name": "historyguard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Chrome Manifest V3 extension that automatically filters and cleans matching browsing history using wildcard rules.",

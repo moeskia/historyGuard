@@ -2,7 +2,7 @@
 
 All notable changes to **HistoryGuard** will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-11-30
 
 ### Changed
 - **Rules without a port now match any port** ⚠️: Existing rules are affected too. For example, `*://*.example.com/*` now also deletes history for `https://example.com:8443/`, and `*://localhost/*` covers every local port. Add an explicit port (e.g. `*://localhost:3000/*`) to keep a rule limited to one port.
