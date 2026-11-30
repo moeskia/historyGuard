@@ -34,6 +34,7 @@ const ICON_PATHS = {
     48: 'icons/icon48-gray.png'
   }
 };
+const ICONS_SYNCED_KEY = 'iconsSynced';
 export function createBackgroundController({ chromeApi, now = () => new Date() }) {
   let cachedState = null;
   let lastError = null;
@@ -160,11 +161,15 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
         const details = typeof tabId === 'number' ? { tabId, path } : { path };
         await callChromeApi(chromeApi.action, 'setIcon', details);
       })
-      .catch(() => {
-        if (iconUpdates.get(tabId) === update) {
-          iconUpdates.delete(tabId);
+      .then(
+        () => true,
+        () => {
+          if (iconUpdates.get(tabId) === update) {
+            iconUpdates.delete(tabId);
+          }
+          return false;
         }
-      });
+      );
     iconUpdates.set(tabId, update);
     return update.promise;
   }
@@ -173,23 +178,25 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
     if (typeof chromeApi.action?.setIcon !== 'function' || typeof tab?.id !== 'number' || tab.id < 0) {
       return;
     }
-    await setIconPath(tab.id, resolveIconPathForUrl(state, tab.url));
+    return setIconPath(tab.id, resolveIconPathForUrl(state, tab.url));
   }
 
+  // 返回 false 表示有图标未能设置，供会话级同步判断是否需要下次重试
   async function refreshAllTabIcons(state) {
     if (typeof chromeApi.action?.setIcon !== 'function') {
-      return;
+      return true;
     }
     const defaultPath = state.enabled ? ICON_PATHS.default : ICON_PATHS.disabled;
-    await setIconPath(undefined, defaultPath);
+    const defaultOk = await setIconPath(undefined, defaultPath);
     if (typeof chromeApi.tabs?.query !== 'function') {
-      return;
+      return defaultOk;
     }
     try {
       const tabs = await callChromeApi(chromeApi.tabs, 'query', {});
-      await Promise.all((tabs || []).map((tab) => setTabIcon(state, tab)));
+      const results = await Promise.all((tabs || []).map((tab) => setTabIcon(state, tab)));
+      return defaultOk && !results.includes(false);
     } catch {
-      // 忽略异常
+      return false;
     }
   }
 
@@ -458,8 +465,29 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
   function syncAllIcons() {
     return enqueue(async () => {
       const state = await loadState();
-      await refreshAllTabIcons(state);
+      return refreshAllTabIcons(state);
     });
+  }
+
+  // 标签页图标状态保存在浏览器进程中，SW 重启不会丢失；storage.session 在浏览器重启、
+  // 扩展禁用/重载/更新时清空，借此只在图标可能失效时全量同步，避免每次唤醒都重设所有标签页。
+  async function syncIconsOncePerSession() {
+    const session = chromeApi.storage.session;
+    if (typeof session?.get !== 'function') {
+      await syncAllIcons();
+      return;
+    }
+    try {
+      const stored = await session.get(ICONS_SYNCED_KEY);
+      if (stored?.[ICONS_SYNCED_KEY]) {
+        return;
+      }
+    } catch {
+      // 读取失败时按未同步处理
+    }
+    if (await syncAllIcons()) {
+      await session.set({ [ICONS_SYNCED_KEY]: true }).catch(() => {});
+    }
   }
 
   function register() {
@@ -504,7 +532,7 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
       return true;
     });
 
-    void syncAllIcons();
+    void syncIconsOncePerSession().catch(() => {});
   }
 
   return {

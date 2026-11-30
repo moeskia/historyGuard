@@ -865,3 +865,61 @@ test('添加规则不返回之前无关的粘滞错误', async () => {
   const stateRes = await controller.handleMessage({ type: 'getState' });
   assert.match(stateRes.lastError, /删除历史记录失败/);
 });
+
+test('同一浏览器会话内 SW 重启不重复全量同步图标', async () => {
+  const mock = createIconMock();
+  const sessionData = {};
+  mock.chromeApi.storage.session = {
+    async get(key) {
+      return { [key]: sessionData[key] };
+    },
+    async set(obj) {
+      Object.assign(sessionData, obj);
+    }
+  };
+  const waitSync = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await nextTurn();
+    }
+  };
+  createBackgroundController({ chromeApi: mock.chromeApi }).register();
+  await waitSync();
+  assert.equal(mock.iconCalls.length, 3);
+  createBackgroundController({ chromeApi: mock.chromeApi }).register();
+  await waitSync();
+  assert.equal(mock.iconCalls.length, 3);
+  delete sessionData.iconsSynced;
+  createBackgroundController({ chromeApi: mock.chromeApi }).register();
+  await waitSync();
+  assert.equal(mock.iconCalls.length, 6);
+});
+
+test('图标同步失败时不写入会话标记，下次唤醒重试', async () => {
+  const mock = createIconMock();
+  const sessionData = {};
+  mock.chromeApi.storage.session = {
+    async get(key) {
+      return { [key]: sessionData[key] };
+    },
+    async set(obj) {
+      Object.assign(sessionData, obj);
+    }
+  };
+  const waitSync = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await nextTurn();
+    }
+  };
+  const originalQuery = mock.chromeApi.tabs.query;
+  mock.chromeApi.tabs.query = async () => {
+    throw new Error('模拟查询失败');
+  };
+  createBackgroundController({ chromeApi: mock.chromeApi }).register();
+  await waitSync();
+  assert.equal(sessionData.iconsSynced, undefined);
+  mock.chromeApi.tabs.query = originalQuery;
+  createBackgroundController({ chromeApi: mock.chromeApi }).register();
+  await waitSync();
+  assert.equal(sessionData.iconsSynced, true);
+  assert.equal(mock.iconCalls.length, 4);
+});
