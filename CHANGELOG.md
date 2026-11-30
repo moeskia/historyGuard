@@ -2,6 +2,11 @@
 
 All notable changes to **HistoryGuard** will be documented in this file.
 
+## [1.2.1] - 2026-11-30
+
+### Changed
+- **Fewer toolbar icon updates**: The background service worker no longer resets the icon of every open tab each time Chrome wakes it up (which happens on most page visits after 30 seconds of inactivity). A full icon sync now runs once per browser session, and again after the extension is disabled, re-enabled, reloaded, or updated. If that sync fails, it is retried on the next wake-up.
+
 ## [1.2.0] - 2026-11-30
 
 ### Changed
