@@ -12,6 +12,10 @@ body {
   background: #f3f4f6;
 }
 
+:lang(ko) {
+  word-break: keep-all;
+}
+
 .app {
   padding: 12px;
   display: flex;
@@ -142,14 +146,14 @@ body {
 
 .donut-wrap {
   position: relative;
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   flex-shrink: 0;
 }
 
 .donut-svg {
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   transform: rotate(-90deg);
 }
 
@@ -171,7 +175,10 @@ body {
 }
 
 .donut-sub {
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 1.15;
+  max-width: 58px;
+  text-align: center;
   color: #6b7280;
 }
 
