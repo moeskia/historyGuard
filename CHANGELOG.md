@@ -2,6 +2,15 @@
 
 All notable changes to **HistoryGuard** will be documented in this file.
 
+## [1.2.2] - 2026-12-06
+
+### Changed
+- **Lighter background start-up**: Chrome restarts the background service worker on most page visits, and it used to load all eight language packs just to validate the language setting. That check now lives in a small separate module, so the worker no longer loads the translations. The rule matcher also keeps compiled patterns across cleanups and rule toggles instead of recompiling them.
+- **Smaller codebase**: Merged duplicated error and message handling in the background worker and popup, and removed unused locale keys, HTML attributes, CSS rules, and build-script options. No changes to rules, matching, or stored data.
+
+### Fixed
+- The *clear rules* and *reset stats* confirmation now closes even if the extension's background page stops responding; it used to stay open with the error banner showing.
+
 ## [1.2.1] - 2026-11-30
 
 ### Changed
