@@ -21,7 +21,8 @@ test('所有 8 种常用语言的词典键完整且非空', () => {
   const baseKeys = Object.keys(MESSAGES['zh-CN']).sort();
   assert.equal(SUPPORTED_LANGUAGES.length, 8);
 
-  for (const { code } of SUPPORTED_LANGUAGES) {
+  assert.deepEqual(Object.keys(MESSAGES).sort(), [...SUPPORTED_LANGUAGES].sort());
+  for (const code of SUPPORTED_LANGUAGES) {
     const dict = MESSAGES[code];
     assert.ok(dict, `缺少词典: ${code}`);
     for (const key of baseKeys) {
@@ -43,7 +44,7 @@ test('Chrome _locales messages.json 文件完整且包含必要字段', async ()
     de: 'de'
   };
 
-  for (const { code } of SUPPORTED_LANGUAGES) {
+  for (const code of SUPPORTED_LANGUAGES) {
     const dir = dirMap[code];
     const raw = await readFile(new URL(`../_locales/${dir}/messages.json`, import.meta.url), 'utf8');
     const json = JSON.parse(raw);

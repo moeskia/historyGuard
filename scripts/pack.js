@@ -51,12 +51,10 @@ async function listFilesRecursive(baseDir, relativePrefix = '') {
   return files;
 }
 
-export async function collectRuntimeFiles(rootDir = ROOT_DIR) {
+export async function collectRuntimeFiles() {
   const files = [...RUNTIME_ROOT_FILES];
   for (const dir of RUNTIME_DIRS) {
-    const dirPath = path.join(rootDir, dir);
-    const nested = await listFilesRecursive(dirPath, dir);
-    files.push(...nested);
+    files.push(...(await listFilesRecursive(path.join(ROOT_DIR, dir), dir)));
   }
   return files;
 }
@@ -178,11 +176,11 @@ export function createZipBuffer(entries) {
   return Buffer.concat([...localChunks, ...centralChunks, endRecord]);
 }
 
-export async function packExtension(rootDir = ROOT_DIR) {
-  const { manifest } = await validateManifestAndFiles(rootDir);
-  const runtimeFiles = await collectRuntimeFiles(rootDir);
+export async function packExtension() {
+  const { manifest } = await validateManifestAndFiles();
+  const runtimeFiles = await collectRuntimeFiles();
 
-  const distDir = path.join(rootDir, 'dist');
+  const distDir = path.join(ROOT_DIR, 'dist');
   const unpackedDir = path.join(distDir, 'unpacked');
   const zipName = `historyguard-v${manifest.version}.zip`;
   const zipPath = path.join(distDir, zipName);
@@ -192,7 +190,7 @@ export async function packExtension(rootDir = ROOT_DIR) {
 
   const entries = [];
   for (const relPath of runtimeFiles) {
-    const src = path.join(rootDir, relPath);
+    const src = path.join(ROOT_DIR, relPath);
     const dest = path.join(unpackedDir, relPath);
     await mkdir(path.dirname(dest), { recursive: true });
     await cp(src, dest);
@@ -208,8 +206,6 @@ export async function packExtension(rootDir = ROOT_DIR) {
   return {
     version: manifest.version,
     fileCount: entries.length,
-    files: runtimeFiles,
-    unpackedDir,
     zipPath,
     zipBytes: zipBuffer.length
   };

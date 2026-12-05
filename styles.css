@@ -372,12 +372,6 @@ body:lang(ko) {
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
-.input:focus {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
-}
-
 .input:disabled {
   background: #f3f4f6;
   color: #9ca3af;
@@ -436,11 +430,16 @@ button:disabled {
   background: #b91c1c;
 }
 
-.btn-link {
+.btn-link,
+.btn-link-danger,
+.btn-link-muted {
   padding: 0;
   background: none;
-  color: #2563eb;
   font-size: 11px;
+}
+
+.btn-link {
+  color: #2563eb;
 }
 
 .btn-link:hover:not(:disabled) {
@@ -449,10 +448,7 @@ button:disabled {
 }
 
 .btn-link-danger {
-  padding: 0;
-  background: none;
   color: #dc2626;
-  font-size: 11px;
 }
 
 .btn-link-danger:hover:not(:disabled) {
@@ -461,10 +457,7 @@ button:disabled {
 }
 
 .btn-link-muted {
-  padding: 0;
-  background: none;
   color: #6b7280;
-  font-size: 11px;
 }
 
 .btn-link-muted:hover:not(:disabled) {
@@ -512,6 +505,7 @@ button:disabled {
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
+.input:focus,
 .select:focus {
   outline: none;
   border-color: #2563eb;

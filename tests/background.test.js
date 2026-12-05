@@ -275,8 +275,8 @@ test('关闭立即清理选项后添加规则不删除现有历史记录', async
   });
 
   const optRes = await controller.handleMessage({
-    type: 'setCleanHistoryOnAdd',
-    enabled: false
+    type: 'updateSettings',
+    settings: { cleanHistoryOnAdd: false }
   });
   assert.equal(optRes.ok, true);
   assert.equal(optRes.state.cleanHistoryOnAdd, false);

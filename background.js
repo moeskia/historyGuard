@@ -11,7 +11,6 @@ import {
   resetStats,
   rolloverTodayStats,
   setAllRulesEnabled,
-  setCleanHistoryOnAdd,
   setGlobalEnabled,
   toggleRule,
   updateRule,
@@ -37,29 +36,17 @@ const ICON_PATHS = {
 const ICONS_SYNCED_KEY = 'iconsSynced';
 export function createBackgroundController({ chromeApi, now = () => new Date() }) {
   let cachedState = null;
-  let lastError = null;
-  let lastErrorCode = null;
-  let lastErrorParams = null;
   let queue = Promise.resolve();
   const iconUpdates = new Map();
+  const NO_ERROR = { lastError: null, lastErrorCode: null, lastErrorParams: null };
+  let lastErr = NO_ERROR;
 
-  function setLastError(error, code = null, params = null) {
-    lastError = error;
-    lastErrorCode = code;
-    lastErrorParams = params;
+  function historyError(message, code, err) {
+    return err?.message
+      ? { lastError: `${message}：${err.message}`, lastErrorCode: `${code}Detail`, lastErrorParams: { detail: err.message } }
+      : { lastError: message, lastErrorCode: code, lastErrorParams: null };
   }
 
-  function clearLastError() {
-    lastError = null;
-    lastErrorCode = null;
-    lastErrorParams = null;
-  }
-
-  function lastErrorFields() {
-    return { lastError, lastErrorCode, lastErrorParams };
-  }
-
-  const NO_ERROR_FIELDS = { lastError: null, lastErrorCode: null, lastErrorParams: null };
   function enqueue(task) {
     const next = queue.then(task, task);
     queue = next.catch(() => {});
@@ -220,24 +207,16 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
     }
   }
   async function cleanExistingHistoryForRules(initialState, rulesToMatch) {
-    if (!initialState.enabled || typeof chromeApi.history?.search !== 'function') {
-      return { state: initialState, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
+    if (!initialState.enabled || rulesToMatch.length === 0 || typeof chromeApi.history?.search !== 'function') {
+      return { state: initialState, cleanedExistingCount: 0, errorFields: NO_ERROR };
     }
 
     let items;
     try {
       items = await chromeApi.history.search({ text: '', startTime: 0, maxResults: 0 });
     } catch (err) {
-      if (err?.message) {
-        setLastError(
-          `扫描历史记录失败：${err.message}`,
-          'errScanHistoryFailedDetail',
-          { detail: err.message }
-        );
-      } else {
-        setLastError('扫描历史记录失败', 'errScanHistoryFailed');
-      }
-      return { state: initialState, cleanedExistingCount: 0, errorFields: lastErrorFields() };
+      lastErr = historyError('扫描历史记录失败', 'errScanHistoryFailed', err);
+      return { state: initialState, cleanedExistingCount: 0, errorFields: lastErr };
     }
 
     const matchedByUrl = new Map();
@@ -253,30 +232,21 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
     const entries = matchedByUrl.entries();
     const successes = [];
     // 只返回本次清理产生的错误，避免把之前无关的粘滞错误当作本次失败
-    let errorFields = NO_ERROR_FIELDS;
+    let errorFields = NO_ERROR;
     async function deleteMatches() {
       for (const [url, matchedRule] of entries) {
         try {
           await chromeApi.history.deleteUrl({ url });
           successes.push({ ruleId: matchedRule.id, at: new Date(now()) });
         } catch (err) {
-          if (err?.message) {
-            setLastError(
-              `删除历史记录失败：${err.message}`,
-              'errDeleteHistoryFailedDetail',
-              { detail: err.message }
-            );
-          } else {
-            setLastError('删除历史记录失败', 'errDeleteHistoryFailed');
-          }
-          errorFields = lastErrorFields();
+          lastErr = errorFields = historyError('删除历史记录失败', 'errDeleteHistoryFailed', err);
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, matchedByUrl.size) }, () => deleteMatches()));
     // 与实时删除一致：整批全部成功时清除之前的粘滞错误
-    if (successes.length > 0 && errorFields === NO_ERROR_FIELDS) {
-      clearLastError();
+    if (successes.length > 0 && errorFields === NO_ERROR) {
+      lastErr = NO_ERROR;
     }
 
     return {
@@ -304,29 +274,29 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
       try {
         await chromeApi.history.deleteUrl({ url: historyItem.url });
       } catch (err) {
-        if (err?.message) {
-          setLastError(
-            `删除历史记录失败：${err.message}`,
-            'errDeleteHistoryFailedDetail',
-            { detail: err.message }
-          );
-        } else {
-          setLastError('删除历史记录失败', 'errDeleteHistoryFailed');
-        }
+        lastErr = historyError('删除历史记录失败', 'errDeleteHistoryFailed', err);
         return {
           matched: true,
           deleted: false,
-          error: lastError,
-          errorCode: lastErrorCode,
-          errorParams: lastErrorParams
+          error: lastErr.lastError,
+          errorCode: lastErr.lastErrorCode,
+          errorParams: lastErr.lastErrorParams
         };
       }
 
       const nextState = recordCleanupSuccess(state, matchedRule.id, now());
       await saveState(nextState);
-      clearLastError();
+      lastErr = NO_ERROR;
       return { matched: true, deleted: true, ruleId: matchedRule.id };
     });
+  }
+
+  async function commit(nextState, refreshIcons, extra) {
+    await saveState(nextState);
+    if (refreshIcons) {
+      await refreshAllTabIcons(nextState);
+    }
+    return { ok: true, state: nextState, ...lastErr, ...extra };
   }
 
   async function handleMessage(message) {
@@ -338,58 +308,33 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
       const state = await loadState();
 
       switch (message.type) {
-        case 'getState': {
-          return { ok: true, state, ...lastErrorFields() };
-        }
-        case 'setGlobalEnabled': {
-          const nextState = setGlobalEnabled(state, message.enabled);
-          await saveState(nextState);
-          await refreshAllTabIcons(nextState);
-          return { ok: true, state: nextState, ...lastErrorFields() };
-        }
-        case 'setCleanHistoryOnAdd': {
-          const nextState = setCleanHistoryOnAdd(state, message.enabled);
-          await saveState(nextState);
-          return { ok: true, state: nextState, ...lastErrorFields() };
-        }
-        case 'updateSettings': {
-          const nextState = updateSettings(state, message.settings);
-          await saveState(nextState);
-          return { ok: true, state: nextState, ...lastErrorFields() };
-        }
-        case 'setAllRulesEnabled': {
-          const nextState = setAllRulesEnabled(state, message.enabled);
-          await saveState(nextState);
-          await refreshAllTabIcons(nextState);
-          return { ok: true, state: nextState, ...lastErrorFields() };
-        }
-        case 'clearAllRules': {
-          const nextState = clearAllRules(state);
-          await saveState(nextState);
-          await refreshAllTabIcons(nextState);
-          return { ok: true, state: nextState, ...lastErrorFields() };
-        }
+        case 'getState':
+          return { ok: true, state, ...lastErr };
+        case 'setGlobalEnabled':
+          return commit(setGlobalEnabled(state, message.enabled), true);
+        case 'updateSettings':
+          return commit(updateSettings(state, message.settings), false);
+        case 'setAllRulesEnabled':
+          return commit(setAllRulesEnabled(state, message.enabled), true);
+        case 'clearAllRules':
+          return commit(clearAllRules(state), true);
         case 'importRules': {
           const res = importRules(state, message.items, now());
           if (!res.ok) {
             return res;
           }
           const enabledAdded = res.addedRules.filter((rule) => rule.enabled);
-          const cleaned =
-            res.state.cleanHistoryOnAdd && enabledAdded.length > 0
-              ? await cleanExistingHistoryForRules(res.state, enabledAdded)
-              : { state: res.state, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
-          await saveState(cleaned.state);
-          await refreshAllTabIcons(cleaned.state);
-          return {
-            ok: true,
-            state: cleaned.state,
+          const cleaned = await cleanExistingHistoryForRules(
+            res.state,
+            res.state.cleanHistoryOnAdd ? enabledAdded : []
+          );
+          return commit(cleaned.state, true, {
             addedCount: res.addedCount,
             skippedDuplicate: res.skippedDuplicate,
             skippedInvalid: res.skippedInvalid,
             cleanedExistingCount: cleaned.cleanedExistingCount,
             ...cleaned.errorFields
-          };
+          });
         }
         case 'addRule': {
           const res = addRule(state, message.pattern, now());
@@ -400,57 +345,37 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
             typeof message.cleanExisting === 'boolean'
               ? message.cleanExisting
               : res.state.cleanHistoryOnAdd;
-          const cleaned = shouldCleanExisting
-            ? await cleanExistingHistoryForRules(res.state, [res.rule])
-            : { state: res.state, cleanedExistingCount: 0, errorFields: NO_ERROR_FIELDS };
-          await saveState(cleaned.state);
-          await refreshAllTabIcons(cleaned.state);
-          const updatedRule = cleaned.state.rules.find((r) => r.id === res.rule.id) || res.rule;
-          return {
-            ok: true,
-            state: cleaned.state,
-            rule: updatedRule,
+          const cleaned = await cleanExistingHistoryForRules(
+            res.state,
+            shouldCleanExisting ? [res.rule] : []
+          );
+          return commit(cleaned.state, true, {
+            rule: cleaned.state.rules.find((r) => r.id === res.rule.id) || res.rule,
             cleanedExistingCount: cleaned.cleanedExistingCount,
             ...cleaned.errorFields
-          };
+          });
         }
         case 'updateRule': {
           const res = updateRule(state, message.id, message.pattern);
-          if (!res.ok) {
-            return res;
-          }
-          await saveState(res.state);
-          await refreshAllTabIcons(res.state);
-          return { ok: true, state: res.state, rule: res.rule, ...lastErrorFields() };
+          return res.ok ? commit(res.state, true, { rule: res.rule }) : res;
         }
         case 'toggleRule': {
           const res = toggleRule(state, message.id, message.enabled);
-          if (!res.ok) {
-            return res;
-          }
-          await saveState(res.state);
-          await refreshAllTabIcons(res.state);
-          return { ok: true, state: res.state, ...lastErrorFields() };
+          return res.ok ? commit(res.state, true) : res;
         }
         case 'deleteRule': {
           const res = deleteRule(state, message.id);
-          if (!res.ok) {
-            return res;
-          }
-          await saveState(res.state);
-          await refreshAllTabIcons(res.state);
-          return { ok: true, state: res.state, ...lastErrorFields() };
+          return res.ok ? commit(res.state, true) : res;
         }
         case 'resetStats': {
           const nextState = resetStats(state, now());
           await saveState(nextState);
-          clearLastError();
-          return { ok: true, state: nextState, ...lastErrorFields() };
+          lastErr = NO_ERROR;
+          return { ok: true, state: nextState, ...lastErr };
         }
-        case 'clearError': {
-          clearLastError();
-          return { ok: true, state, ...lastErrorFields() };
-        }
+        case 'clearError':
+          lastErr = NO_ERROR;
+          return { ok: true, state, ...lastErr };
         default:
           return {
             ok: false,
@@ -509,14 +434,6 @@ export function createBackgroundController({ chromeApi, now = () => new Date() }
 
     chromeApi.tabs?.onRemoved?.addListener((tabId) => {
       iconUpdates.delete(tabId);
-    });
-
-    chromeApi.runtime?.onStartup?.addListener(() => {
-      void syncAllIcons();
-    });
-
-    chromeApi.runtime?.onInstalled?.addListener(() => {
-      void syncAllIcons();
     });
 
     chromeApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {

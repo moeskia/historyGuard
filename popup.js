@@ -108,34 +108,22 @@ function getDateTimeFormatter(locale) {
   return dateTimeFormatter;
 }
 
+const I18N_BINDINGS = [
+  ['data-i18n', (el, text) => { el.textContent = text; }],
+  ['data-i18n-placeholder', (el, text) => { el.placeholder = text; }],
+  ['data-i18n-aria-label', (el, text) => el.setAttribute('aria-label', text)],
+  ['data-i18n-title', (el, text) => el.setAttribute('title', text)]
+];
+
 function applyTranslations(locale) {
   if (document.documentElement) {
     document.documentElement.lang = locale;
   }
   document.title = t(locale, 'appTitle');
 
-  for (const el of document.querySelectorAll('[data-i18n]')) {
-    const key = el.dataset?.i18n || el.getAttribute?.('data-i18n');
-    if (key) {
-      el.textContent = t(locale, key);
-    }
-  }
-  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
-    const key = el.dataset?.i18nPlaceholder || el.getAttribute?.('data-i18n-placeholder');
-    if (key) {
-      el.placeholder = t(locale, key);
-    }
-  }
-  for (const el of document.querySelectorAll('[data-i18n-aria-label]')) {
-    const key = el.dataset?.i18nAriaLabel || el.getAttribute?.('data-i18n-aria-label');
-    if (key) {
-      el.setAttribute('aria-label', t(locale, key));
-    }
-  }
-  for (const el of document.querySelectorAll('[data-i18n-title]')) {
-    const key = el.dataset?.i18nTitle || el.getAttribute?.('data-i18n-title');
-    if (key) {
-      el.setAttribute('title', t(locale, key));
+  for (const [attr, apply] of I18N_BINDINGS) {
+    for (const el of document.querySelectorAll(`[${attr}]`)) {
+      apply(el, t(locale, el.getAttribute(attr)));
     }
   }
 }
@@ -186,10 +174,7 @@ function switchTab(tabName) {
 
 function getResponseError(response) {
   const base = translateError(activeLocale, response);
-  if (
-    response?.errorCode === 'errUnknownAction' ||
-    (typeof response?.error === 'string' && response.error.startsWith('未知操作：'))
-  ) {
+  if (response?.errorCode === 'errUnknownAction') {
     return t(activeLocale, 'errUnknownActionHint', { error: base });
   }
   return base;
@@ -221,14 +206,12 @@ function formatDateTime(isoString) {
 }
 
 function renderCurrentTabQuickAdd(state) {
-  const showQuickAdd = state.showQuickAdd !== false;
-  quickAddCard.classList.toggle('hidden', !showQuickAdd);
-  if (!showQuickAdd) {
+  quickAddCard.classList.toggle('hidden', !state.showQuickAdd);
+  if (!state.showQuickAdd) {
     return;
   }
 
-  const mode = state.quickAddMode || 'host';
-  const result = buildRuleFromTabUrl(activeTabUrl, mode);
+  const result = buildRuleFromTabUrl(activeTabUrl, state.quickAddMode);
   if (!result.supported) {
     currentTabInput.value = '';
     currentTabInput.placeholder = t(activeLocale, 'currentTabPlaceholderUnsupported');
@@ -245,11 +228,11 @@ function renderCurrentTabQuickAdd(state) {
 }
 
 function renderSettings(state) {
-  languageSelect.value = state.language || 'auto';
-  cleanHistoryOnAddToggle.checked = state.cleanHistoryOnAdd !== false;
-  showQuickAddToggle.checked = state.showQuickAdd !== false;
-  quickAddModeSelect.value = state.quickAddMode || 'host';
-  quickAddModeSelect.disabled = state.showQuickAdd === false;
+  languageSelect.value = state.language;
+  cleanHistoryOnAddToggle.checked = state.cleanHistoryOnAdd;
+  showQuickAddToggle.checked = state.showQuickAdd;
+  quickAddModeSelect.value = state.quickAddMode;
+  quickAddModeSelect.disabled = !state.showQuickAdd;
   const hasRules = state.rules.length > 0;
   enableAllRulesBtn.disabled = !hasRules;
   pauseAllRulesBtn.disabled = !hasRules;
@@ -257,9 +240,6 @@ function renderSettings(state) {
   exportRulesBtn.disabled = !hasRules;
   if (!hasRules) {
     clearRulesConfirmGroup.classList.add('hidden');
-  }
-  if (appVersionBadge) {
-    appVersionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
   }
 }
 
@@ -278,21 +258,25 @@ function setStatsOverviewPage(page) {
   }
 }
 
+const DONUT_RADIUS = 34;
+
+function createDonutCircle(stroke) {
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  circle.setAttribute('cx', '44');
+  circle.setAttribute('cy', '44');
+  circle.setAttribute('r', String(DONUT_RADIUS));
+  circle.setAttribute('fill', 'none');
+  circle.setAttribute('stroke', stroke);
+  circle.setAttribute('stroke-width', '10');
+  return circle;
+}
+
 function renderOverviewChart(state, sortedRules) {
-  const svgNs = 'http://www.w3.org/2000/svg';
   const svgFragment = document.createDocumentFragment();
   const legendFragment = document.createDocumentFragment();
 
-  const radius = 34;
-  const circumference = 2 * Math.PI * radius;
-  const track = document.createElementNS(svgNs, 'circle');
-  track.setAttribute('cx', '44');
-  track.setAttribute('cy', '44');
-  track.setAttribute('r', String(radius));
-  track.setAttribute('fill', 'none');
-  track.setAttribute('stroke', '#e5e7eb');
-  track.setAttribute('stroke-width', '10');
-  svgFragment.appendChild(track);
+  const circumference = 2 * Math.PI * DONUT_RADIUS;
+  svgFragment.appendChild(createDonutCircle('#e5e7eb'));
 
   const activeHits = sortedRules.filter((rule) => rule.cleanedCount > 0);
   const rulesSum = activeHits.reduce((sum, rule) => sum + rule.cleanedCount, 0);
@@ -308,15 +292,12 @@ function renderOverviewChart(state, sortedRules) {
     return;
   }
 
-  const segments = [];
   const topRules = activeHits.slice(0, 4);
-  for (let i = 0; i < topRules.length; i += 1) {
-    segments.push({
-      label: topRules[i].pattern,
-      count: topRules[i].cleanedCount,
-      color: CHART_COLORS[i]
-    });
-  }
+  const segments = topRules.map((rule, i) => ({
+    label: rule.pattern,
+    count: rule.cleanedCount,
+    color: CHART_COLORS[i]
+  }));
 
   const topSum = topRules.reduce((sum, rule) => sum + rule.cleanedCount, 0);
   const remaining = total - topSum;
@@ -335,13 +316,7 @@ function renderOverviewChart(state, sortedRules) {
   for (const seg of segments) {
     const ratio = seg.count / total;
     const segLen = ratio * circumference;
-    const circle = document.createElementNS(svgNs, 'circle');
-    circle.setAttribute('cx', '44');
-    circle.setAttribute('cy', '44');
-    circle.setAttribute('r', String(radius));
-    circle.setAttribute('fill', 'none');
-    circle.setAttribute('stroke', seg.color);
-    circle.setAttribute('stroke-width', '10');
+    const circle = createDonutCircle(seg.color);
     circle.setAttribute('stroke-dasharray', `${segLen} ${circumference}`);
     circle.setAttribute('stroke-dashoffset', String(-offset));
     svgFragment.appendChild(circle);
@@ -394,45 +369,6 @@ function renderStats(state) {
   const fragment = document.createDocumentFragment();
   emptyRuleStatsText.classList.toggle('hidden', state.rules.length > 0);
 
-  function appendStatCard({ label, active, statusText, todayCleaned, cleanedCount, lastCleanedAt }) {
-    const li = document.createElement('li');
-    li.className = active ? 'rule-stat-item' : 'rule-stat-item paused';
-
-    const header = document.createElement('div');
-    header.className = 'rule-stat-header';
-
-    const patternSpan = document.createElement('span');
-    patternSpan.className = 'rule-pattern';
-    patternSpan.textContent = label;
-    patternSpan.title = label;
-
-    const statusBadge = document.createElement('span');
-    statusBadge.className = active ? 'rule-stat-status' : 'rule-stat-status paused';
-    statusBadge.textContent = statusText;
-
-    header.append(patternSpan, statusBadge);
-
-    const metaRow = document.createElement('div');
-    metaRow.className = 'rule-meta';
-
-    const countSpan = document.createElement('span');
-    countSpan.textContent = t(activeLocale, 'ruleStatsCount', {
-      today: todayCleaned,
-      total: cleanedCount
-    });
-
-    const timeSpan = document.createElement('span');
-    timeSpan.className = 'rule-stat-time';
-    timeSpan.textContent = t(activeLocale, 'lastCleanedText', {
-      time: formatDateTime(lastCleanedAt)
-    });
-
-    metaRow.append(countSpan, timeSpan);
-
-    li.append(header, metaRow);
-    fragment.appendChild(li);
-  }
-
   const sortedRules = [...state.rules].sort(
     (a, b) => b.cleanedCount - a.cleanedCount || b.todayCleaned - a.todayCleaned
   );
@@ -445,18 +381,52 @@ function renderStats(state) {
   renderOverviewChart(state, sortedRules);
 
   for (const rule of sortedRules) {
-    appendStatCard({
-      label: rule.pattern,
-      active: rule.enabled,
-      statusText: rule.enabled
-        ? t(activeLocale, 'ruleStatusActive')
-        : t(activeLocale, 'ruleStatusPaused'),
-      todayCleaned: rule.todayCleaned,
-      cleanedCount: rule.cleanedCount,
-      lastCleanedAt: rule.lastCleanedAt
+    const li = document.createElement('li');
+    li.className = rule.enabled ? 'rule-stat-item' : 'rule-stat-item paused';
+
+    const header = document.createElement('div');
+    header.className = 'rule-stat-header';
+
+    const patternSpan = document.createElement('span');
+    patternSpan.className = 'rule-pattern';
+    patternSpan.textContent = rule.pattern;
+    patternSpan.title = rule.pattern;
+
+    const statusBadge = document.createElement('span');
+    statusBadge.className = rule.enabled ? 'rule-stat-status' : 'rule-stat-status paused';
+    statusBadge.textContent = t(activeLocale, rule.enabled ? 'ruleStatusActive' : 'ruleStatusPaused');
+
+    header.append(patternSpan, statusBadge);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'rule-meta';
+
+    const countSpan = document.createElement('span');
+    countSpan.textContent = t(activeLocale, 'ruleStatsCount', {
+      today: rule.todayCleaned,
+      total: rule.cleanedCount
     });
+
+    const timeSpan = document.createElement('span');
+    timeSpan.className = 'rule-stat-time';
+    timeSpan.textContent = t(activeLocale, 'lastCleanedText', {
+      time: formatDateTime(rule.lastCleanedAt)
+    });
+
+    metaRow.append(countSpan, timeSpan);
+    li.append(header, metaRow);
+    fragment.appendChild(li);
   }
   ruleStatsList.replaceChildren(fragment);
+}
+
+function createLinkButton(className, labelKey, onClick) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = className;
+  btn.textContent = t(activeLocale, labelKey);
+  btn.addEventListener('click', onClick);
+  return btn;
 }
 
 function renderRules(state) {
@@ -478,22 +448,8 @@ function renderRules(state) {
     toggle.checked = rule.enabled;
     toggle.setAttribute('aria-label', t(activeLocale, 'toggleRuleAria', { pattern: rule.pattern }));
     toggle.addEventListener('change', async () => {
-      try {
-        const res = await sendMessage({
-          type: 'toggleRule',
-          id: rule.id,
-          enabled: toggle.checked
-        });
-        if (!res.ok) {
-          toggle.checked = rule.enabled;
-          showError(res.error);
-          return;
-        }
-        hideError();
-        renderState(res.state);
-      } catch (err) {
+      if (!(await runAction({ type: 'toggleRule', id: rule.id, enabled: toggle.checked }))) {
         toggle.checked = rule.enabled;
-        showError(err.message);
       }
     });
 
@@ -543,21 +499,10 @@ function renderRules(state) {
       const actions = document.createElement('div');
       actions.className = 'rule-actions rule-actions-editing';
 
-      const saveBtn = document.createElement('button');
-      saveBtn.type = 'button';
-      saveBtn.className = 'btn-link';
-      saveBtn.textContent = t(activeLocale, 'saveBtn');
-      saveBtn.addEventListener('click', () => {
-        void commitEdit();
-      });
-
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn-link-muted';
-      cancelBtn.textContent = t(activeLocale, 'cancelBtn');
-      cancelBtn.addEventListener('click', cancelEdit);
-
-      actions.append(saveBtn, cancelBtn);
+      actions.append(
+        createLinkButton('btn-link', 'saveBtn', () => void commitEdit()),
+        createLinkButton('btn-link-muted', 'cancelBtn', cancelEdit)
+      );
       mainRow.append(left, actions);
       li.appendChild(mainRow);
       fragment.appendChild(li);
@@ -575,34 +520,13 @@ function renderRules(state) {
     const actions = document.createElement('div');
     actions.className = 'rule-actions';
 
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'btn-link';
-    editBtn.textContent = t(activeLocale, 'editBtn');
-    editBtn.addEventListener('click', () => {
-      editingRuleId = rule.id;
-      renderRules(currentState);
-    });
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'btn-link-danger';
-    deleteBtn.textContent = t(activeLocale, 'deleteBtn');
-    deleteBtn.addEventListener('click', async () => {
-      try {
-        const res = await sendMessage({ type: 'deleteRule', id: rule.id });
-        if (!res.ok) {
-          showError(res.error);
-          return;
-        }
-        hideError();
-        renderState(res.state);
-      } catch (err) {
-        showError(err.message);
-      }
-    });
-
-    actions.append(editBtn, deleteBtn);
+    actions.append(
+      createLinkButton('btn-link', 'editBtn', () => {
+        editingRuleId = rule.id;
+        renderRules(currentState);
+      }),
+      createLinkButton('btn-link-danger', 'deleteBtn', () => void runAction({ type: 'deleteRule', id: rule.id }))
+    );
     mainRow.append(left, actions);
     li.appendChild(mainRow);
     fragment.appendChild(li);
@@ -655,20 +579,34 @@ async function fetchActiveTabUrl() {
   }
 }
 
-async function saveSettings(settings) {
+// 发送消息并渲染返回的状态，失败时显示错误并返回 null
+async function runAction(payload, infoKey) {
   try {
-    const res = await sendMessage({
-      type: 'updateSettings',
-      settings
-    });
+    const res = await sendMessage(payload);
     if (!res.ok) {
       showError(res.error);
-      return;
+      return null;
     }
     hideError();
+    if (infoKey) {
+      showInfo(t(activeLocale, infoKey));
+    }
     renderState(res.state);
+    return res;
   } catch (err) {
     showError(err.message);
+    return null;
+  }
+}
+
+function saveSettings(settings) {
+  return runAction({ type: 'updateSettings', settings });
+}
+
+function showLastError(res, keepInfo) {
+  const message = translateLastError(activeLocale, res);
+  if (message) {
+    showError(message, keepInfo);
   }
 }
 
@@ -687,10 +625,7 @@ async function handleAddRule(pattern) {
   } else {
     hideInfo();
   }
-  const lastErrMsg = translateLastError(activeLocale, res);
-  if (lastErrMsg) {
-    showError(lastErrMsg, true);
-  }
+  showLastError(res, true);
   renderState(res.state);
   return true;
 }
@@ -699,21 +634,8 @@ tabRulesBtn.addEventListener('click', () => switchTab('rules'));
 tabStatsBtn.addEventListener('click', () => switchTab('stats'));
 tabSettingsBtn.addEventListener('click', () => switchTab('settings'));
 
-globalEnabledToggle.addEventListener('change', async () => {
-  try {
-    const res = await sendMessage({
-      type: 'setGlobalEnabled',
-      enabled: globalEnabledToggle.checked
-    });
-    if (!res.ok) {
-      showError(res.error);
-      return;
-    }
-    hideError();
-    renderState(res.state);
-  } catch (err) {
-    showError(err.message);
-  }
+globalEnabledToggle.addEventListener('change', () => {
+  void runAction({ type: 'setGlobalEnabled', enabled: globalEnabledToggle.checked });
 });
 
 languageSelect.addEventListener('change', () => {
@@ -732,34 +654,12 @@ quickAddModeSelect.addEventListener('change', () => {
   void saveSettings({ quickAddMode: quickAddModeSelect.value });
 });
 
-enableAllRulesBtn.addEventListener('click', async () => {
-  try {
-    const res = await sendMessage({ type: 'setAllRulesEnabled', enabled: true });
-    if (!res.ok) {
-      showError(res.error);
-      return;
-    }
-    hideError();
-    showInfo(t(activeLocale, 'infoAllRulesEnabled'));
-    renderState(res.state);
-  } catch (err) {
-    showError(err.message);
-  }
+enableAllRulesBtn.addEventListener('click', () => {
+  void runAction({ type: 'setAllRulesEnabled', enabled: true }, 'infoAllRulesEnabled');
 });
 
-pauseAllRulesBtn.addEventListener('click', async () => {
-  try {
-    const res = await sendMessage({ type: 'setAllRulesEnabled', enabled: false });
-    if (!res.ok) {
-      showError(res.error);
-      return;
-    }
-    hideError();
-    showInfo(t(activeLocale, 'infoAllRulesPaused'));
-    renderState(res.state);
-  } catch (err) {
-    showError(err.message);
-  }
+pauseAllRulesBtn.addEventListener('click', () => {
+  void runAction({ type: 'setAllRulesEnabled', enabled: false }, 'infoAllRulesPaused');
 });
 
 clearAllRulesBtn.addEventListener('click', () => {
@@ -771,19 +671,8 @@ cancelClearRulesBtn.addEventListener('click', () => {
 });
 
 confirmClearRulesBtn.addEventListener('click', async () => {
-  try {
-    const res = await sendMessage({ type: 'clearAllRules' });
-    clearRulesConfirmGroup.classList.add('hidden');
-    if (!res.ok) {
-      showError(res.error);
-      return;
-    }
-    hideError();
-    showInfo(t(activeLocale, 'infoAllRulesCleared'));
-    renderState(res.state);
-  } catch (err) {
-    showError(err.message);
-  }
+  await runAction({ type: 'clearAllRules' }, 'infoAllRulesCleared');
+  clearRulesConfirmGroup.classList.add('hidden');
 });
 
 exportRulesBtn.addEventListener('click', () => {
@@ -850,10 +739,7 @@ importRulesFileInput.addEventListener('change', async () => {
     }
     const separator = t(activeLocale, 'sentenceListSeparator');
     showInfo(t(activeLocale, 'infoImportedSentence', { parts: parts.join(separator) }));
-    const lastErrMsg = translateLastError(activeLocale, res);
-    if (lastErrMsg) {
-      showError(lastErrMsg, true);
-    }
+    showLastError(res, true);
     renderState(res.state);
   } catch (err) {
     showError(err instanceof SyntaxError ? t(activeLocale, 'errImportInvalidJson') : err.message);
@@ -899,19 +785,9 @@ cancelResetBtn.addEventListener('click', () => {
 });
 
 confirmResetBtn.addEventListener('click', async () => {
-  try {
-    const res = await sendMessage({ type: 'resetStats' });
-    resetConfirmGroup.classList.add('hidden');
-    resetStatsBtn.classList.remove('hidden');
-    if (!res.ok) {
-      showError(res.error);
-      return;
-    }
-    hideError();
-    renderState(res.state);
-  } catch (err) {
-    showError(err.message);
-  }
+  await runAction({ type: 'resetStats' });
+  resetConfirmGroup.classList.add('hidden');
+  resetStatsBtn.classList.remove('hidden');
 });
 
 dismissErrorBtn.addEventListener('click', async () => {
@@ -932,6 +808,7 @@ async function init() {
   if (isTabView) {
     document.body.classList.add('tab-view');
   }
+  appVersionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
   switchTab(isTabView ? 'settings' : 'rules');
   setStatsOverviewPage(0);
   try {
@@ -941,10 +818,7 @@ async function init() {
       return;
     }
     renderState(stateRes.state);
-    const lastErrMsg = translateLastError(activeLocale, stateRes);
-    if (lastErrMsg) {
-      showError(lastErrMsg);
-    }
+    showLastError(stateRes, false);
   } catch (err) {
     showError(err.message || t(activeLocale, 'errInitFailed'));
   } finally {

@@ -40,7 +40,6 @@
           role="tab"
           aria-selected="true"
           aria-controls="rulesTabPanel"
-          data-tab="rules"
           data-i18n="tabRules"
         >
           规则管理
@@ -52,7 +51,6 @@
           role="tab"
           aria-selected="false"
           aria-controls="statsTabPanel"
-          data-tab="stats"
           data-i18n="tabStats"
         >
           清理统计
@@ -64,7 +62,6 @@
           role="tab"
           aria-selected="false"
           aria-controls="settingsTabPanel"
-          data-tab="settings"
           data-i18n="tabSettings"
         >
           设置
@@ -74,7 +71,7 @@
       <section id="rulesTabPanel" class="tab-panel" role="tabpanel" aria-labelledby="tabRulesBtn">
         <section id="quickAddCard" class="card">
           <h2 class="section-title" data-i18n="quickAddTitle">当前网页快捷添加</h2>
-          <div id="currentTabRow" class="input-row">
+          <div class="input-row">
             <input
               id="currentTabInput"
               class="input"
@@ -104,7 +101,7 @@
               data-i18n-placeholder="newRulePlaceholder"
               data-i18n-aria-label="newRuleAria"
             />
-            <button id="addRuleSubmitBtn" class="btn-primary" type="submit" data-i18n="addBtn">添加</button>
+            <button class="btn-primary" type="submit" data-i18n="addBtn">添加</button>
           </form>
           <p class="hint muted">
             <span data-i18n="ruleExamplesPrefix">示例：</span><code>*://example.com/*</code><span data-i18n="listSeparator">、</span><code>*://*.example.com/*</code><span data-i18n="listSeparator">、</span><code>https://a.com/path/*</code>
@@ -119,7 +116,7 @@
         <section class="card stats-card">
           <div class="section-header">
             <h2 class="section-title" data-i18n="statsOverviewTitle">全局概览</h2>
-            <div id="resetStatsArea" class="reset-area">
+            <div class="reset-area">
               <button id="resetStatsBtn" class="btn-link" type="button" data-i18n="resetStatsBtn">重置统计</button>
               <span id="resetConfirmGroup" class="confirm-group hidden">
                 <button id="confirmResetBtn" class="btn-danger-sm" type="button" data-i18n="confirmResetBtn">确认重置</button>
@@ -248,7 +245,6 @@
 
         <footer class="settings-footer">
           <a
-            id="aboutHomepageLink"
             class="settings-footer-link"
             href="https://github.com/moeskia/historyGuard"
             target="_blank"
